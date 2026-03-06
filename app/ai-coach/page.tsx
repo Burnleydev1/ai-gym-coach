@@ -1,9 +1,113 @@
 'use client';
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useMemo } from 'react';
 import { sendAiMessage } from '@/lib/geminiClient';
 import { buildSystemPrompt } from '@/lib/aiContextBuilder';
 import { Send, Bot, User, Sparkles, Loader2 } from 'lucide-react';
+
+function MarkdownContent({ content }: { content: string }) {
+    const rendered = useMemo(() => {
+        const lines = content.split('\n');
+        const elements: React.ReactNode[] = [];
+        let i = 0;
+
+        while (i < lines.length) {
+            const line = lines[i];
+
+            // Headers
+            if (line.startsWith('### ')) {
+                elements.push(<h4 key={i} className="mt-3 mb-1 text-sm font-bold text-indigo-300">{formatInline(line.slice(4))}</h4>);
+            } else if (line.startsWith('## ')) {
+                elements.push(<h3 key={i} className="mt-4 mb-1 text-sm font-bold text-indigo-200">{formatInline(line.slice(3))}</h3>);
+            } else if (line.startsWith('# ')) {
+                elements.push(<h2 key={i} className="mt-4 mb-2 text-base font-bold text-white">{formatInline(line.slice(2))}</h2>);
+            }
+            // Horizontal rule
+            else if (line.match(/^---+$/)) {
+                elements.push(<hr key={i} className="my-3 border-white/10" />);
+            }
+            // List items
+            else if (line.match(/^\s*[\-\*]\s/)) {
+                const listItems: React.ReactNode[] = [];
+                while (i < lines.length && lines[i].match(/^\s*[\-\*]\s/)) {
+                    const text = lines[i].replace(/^\s*[\-\*]\s+/, '');
+                    listItems.push(<li key={i} className="ml-4 mb-0.5">{formatInline(text)}</li>);
+                    i++;
+                }
+                elements.push(<ul key={`ul-${i}`} className="my-1 list-disc pl-2 text-gray-300">{listItems}</ul>);
+                continue;
+            }
+            // Numbered list
+            else if (line.match(/^\s*\d+\.\s/)) {
+                const listItems: React.ReactNode[] = [];
+                while (i < lines.length && lines[i].match(/^\s*\d+\.\s/)) {
+                    const text = lines[i].replace(/^\s*\d+\.\s+/, '');
+                    listItems.push(<li key={i} className="ml-4 mb-0.5">{formatInline(text)}</li>);
+                    i++;
+                }
+                elements.push(<ol key={`ol-${i}`} className="my-1 list-decimal pl-2 text-gray-300">{listItems}</ol>);
+                continue;
+            }
+            // Empty line
+            else if (line.trim() === '') {
+                elements.push(<div key={i} className="h-2" />);
+            }
+            // Regular paragraph
+            else {
+                elements.push(<p key={i} className="mb-1 text-gray-200">{formatInline(line)}</p>);
+            }
+            i++;
+        }
+        return elements;
+    }, [content]);
+
+    return <div className="ai-markdown">{rendered}</div>;
+}
+
+function formatInline(text: string): React.ReactNode {
+    const parts: React.ReactNode[] = [];
+    let remaining = text;
+    let key = 0;
+
+    while (remaining.length > 0) {
+        // Bold+Italic ***text***
+        const boldItalic = remaining.match(/\*\*\*(.+?)\*\*\*/);
+        if (boldItalic && boldItalic.index !== undefined) {
+            if (boldItalic.index > 0) parts.push(remaining.slice(0, boldItalic.index));
+            parts.push(<strong key={key++} className="font-bold italic text-white">{boldItalic[1]}</strong>);
+            remaining = remaining.slice(boldItalic.index + boldItalic[0].length);
+            continue;
+        }
+        // Bold **text**
+        const bold = remaining.match(/\*\*(.+?)\*\*/);
+        if (bold && bold.index !== undefined) {
+            if (bold.index > 0) parts.push(remaining.slice(0, bold.index));
+            parts.push(<strong key={key++} className="font-semibold text-white">{bold[1]}</strong>);
+            remaining = remaining.slice(bold.index + bold[0].length);
+            continue;
+        }
+        // Italic *text*
+        const italic = remaining.match(/\*(.+?)\*/);
+        if (italic && italic.index !== undefined) {
+            if (italic.index > 0) parts.push(remaining.slice(0, italic.index));
+            parts.push(<em key={key++} className="italic text-gray-300">{italic[1]}</em>);
+            remaining = remaining.slice(italic.index + italic[0].length);
+            continue;
+        }
+        // Inline code `text`
+        const codePattern = new RegExp('`([^`]+)`');
+        const code = remaining.match(codePattern);
+        if (code && code.index !== undefined) {
+            if (code.index > 0) parts.push(remaining.slice(0, code.index));
+            parts.push(<code key={key++} className="rounded bg-white/10 px-1 py-0.5 text-xs text-indigo-300">{code[1]}</code>);
+            remaining = remaining.slice(code.index + code[0].length);
+            continue;
+        }
+        parts.push(remaining);
+        break;
+    }
+    return parts.length === 1 ? parts[0] : <>{parts}</>;
+}
 
 interface Message {
     role: 'user' | 'ai';
@@ -119,12 +223,12 @@ export default function AiCoachPage() {
                                 )}
                                 <div
                                     className={`max-w-[80%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${msg.role === 'user'
-                                            ? 'bg-indigo-600 text-white'
-                                            : 'border border-white/5 bg-white/[0.04] text-gray-200'
+                                        ? 'bg-indigo-600 text-white'
+                                        : 'border border-white/5 bg-white/[0.04] text-gray-200'
                                         }`}
                                 >
                                     {msg.role === 'ai' ? (
-                                        <div className="whitespace-pre-wrap">{msg.content}</div>
+                                        <MarkdownContent content={msg.content} />
                                     ) : (
                                         msg.content
                                     )}
